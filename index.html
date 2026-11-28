@@ -16,14 +16,20 @@
   button,input{font:inherit;color:inherit}
   [hidden]{display:none!important}
 
-  header{position:sticky;top:0;z-index:5;background:rgba(26,13,9,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
-  .bar{max-width:760px;margin:0 auto;padding:14px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header{position:sticky;top:0;z-index:5;background:rgba(26,13,9,.94);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+  .bar{max-width:760px;margin:0 auto;padding:14px 16px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .logo{font-weight:800;font-size:21px;letter-spacing:-.5px;color:var(--yellow);margin-right:auto}
   input[type=search]{flex:1 1 160px;min-width:0;background:var(--panel);border:1px solid var(--line);color:var(--text);padding:9px 14px;border-radius:999px;outline:none}
   input[type=search]:focus{border-color:var(--yellow)}
   .btn{background:var(--panel);border:1px solid var(--line);padding:9px 16px;border-radius:999px;cursor:pointer;font-size:14px}
   .btn:hover{border-color:var(--yellow)}
   .btn.primary{background:var(--yellow);color:var(--ink);border-color:var(--yellow);font-weight:700}
+  .btn.sm{padding:6px 14px;font-size:13px}
+  .btn.big{padding:14px 36px;font-size:16px;margin-top:10px}
+
+  .tabs{max-width:760px;margin:0 auto;padding:0 16px 12px;display:flex;gap:8px}
+  .tabs button{flex:1;background:none;border:1px solid var(--line);color:var(--muted);padding:8px 6px;border-radius:999px;cursor:pointer;font-size:14px;white-space:nowrap}
+  .tabs button.on{background:var(--yellow);color:var(--ink);border-color:var(--yellow);font-weight:700}
 
   /* элементы редактора видны только в режиме #admin */
   .adm{display:none!important}
@@ -38,6 +44,8 @@
   #status{margin-top:10px;color:var(--text);white-space:pre-wrap;word-break:break-word}
 
   h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;padding:16px 10px 6px}
+  .sechead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-right:10px}
+  .sechead h2{padding-bottom:6px}
   .track{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;cursor:pointer}
   .track:hover{background:var(--panel)}
   .track.active{background:var(--panel)}
@@ -57,6 +65,15 @@
   @keyframes eq{0%,100%{height:3px}50%{height:14px}}
   .empty{color:var(--muted);text-align:center;padding:60px 20px}
   .empty b{display:block;color:var(--text);font-size:18px;margin-bottom:8px}
+
+  /* Моя волна */
+  .wave{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:48px 20px 24px}
+  .orb{width:120px;height:120px;border-radius:50%;background:var(--yellow);display:grid;place-items:center;margin-bottom:14px}
+  .wave.on .orb{animation:pulse 2s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,255,89,.35)}100%{box-shadow:0 0 0 38px rgba(255,255,89,0)}}
+  @media (prefers-reduced-motion:reduce){.wave.on .orb{animation:none}}
+  .wt{font-size:26px;font-weight:800;letter-spacing:-.5px}
+  .ws{color:var(--muted);max-width:300px}
 
   /* ---------- Плеер ---------- */
   footer{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--bar);border-radius:22px 22px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.45)}
@@ -109,6 +126,11 @@
     <button class="btn primary adm" id="add">＋ Музыка</button>
     <input id="file" type="file" multiple hidden>
   </div>
+  <nav class="tabs" id="tabs">
+    <button type="button" data-tab="all" class="on">Музыка</button>
+    <button type="button" data-tab="wave">Моя волна</button>
+    <button type="button" data-tab="liked">Мне нравится</button>
+  </nav>
 </header>
 
 <main>
@@ -199,8 +221,12 @@
 
   // ---------- Данные ----------
   const BASE = Array.isArray(window.FLAFY_TRACKS) ? window.FLAFY_TRACKS : [];
-  let list = [];              // рабочий список {title, artist, file, cover?}
-  let queue = [], idx = -1, cur = null;
+  let list = [];              // все треки {title, artist, file, cover?}
+  let view = [];              // что сейчас показано на экране
+  let pq = [], idx = -1;      // очередь воспроизведения и позиция в ней
+  let cur = null;             // играющий трек
+  let tab = 'all';            // all | wave | liked
+  let wave = false, history = [], bag = [];   // «Моя волна»
   let shuffle = false, repeat = 0;
   const localUrl = {};        // файл -> локальная ссылка для предпрослушивания в редакторе
 
@@ -220,6 +246,8 @@
     return BASE.map(clean);
   }
   function saveDraft(){ if(isAdmin()){ try{ localStorage.setItem('flafy-draft', JSON.stringify(list)); }catch(e){} } }
+  const byFile = f => list.find(t=>t.file===f);
+  const likedTracks = () => [...likes].reverse().map(byFile).filter(Boolean);   // свежие лайки сверху
 
   // ---------- Утилиты ----------
   const enc = p => String(p).split('/').map(encodeURIComponent).join('/').replace(/'/g,'%27');
@@ -243,6 +271,10 @@
     const m = name.match(/^(.+?)\s[-–—]\s(.+)$/);
     return m ? {artist:m[1].trim(), title:m[2].trim()} : {artist:'', title:name};
   }
+  function shuffleArr(a){
+    for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+    return a;
+  }
 
   // ---------- Рендер ----------
   function row(t, i){
@@ -251,24 +283,44 @@
       <div class="info"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div>
       ${likes.has(t.file)?'<span class="lk">♥</span>':''}
       <div class="eq"><i></i><i></i><i></i></div>
-      <button class="act adm" data-edit="${i}" title="Изменить">✎</button>
-      <button class="act adm" data-del="${i}" title="Убрать из списка">×</button>
+      <button class="act adm" data-edit="${list.indexOf(t)}" title="Изменить">✎</button>
+      <button class="act adm" data-del="${list.indexOf(t)}" title="Убрать из списка">×</button>
     </div>`;
   }
+  const ORB = '<svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="#612416" stroke-width="5" stroke-linecap="round"><path d="M14 26v12M24 16v32M34 8v48M44 18v28M54 26v12"/></svg>';
+  function waveHTML(){
+    if(!list.length) return '<div class="empty"><b>Пока нет музыки</b>Когда появятся треки, здесь заиграет волна.</div>';
+    const n = list.filter(t=>!dis.has(t.file)).length;
+    const sub = !n ? 'Все треки скрыты кнопкой «не нравится»'
+              : wave ? 'Играет волна: треки идут вперемешку'
+              : 'Твоя музыка в случайном порядке, без остановки';
+    return `<div class="wave${wave&&!au.paused?' on':''}"><div class="orb">${ORB}</div>
+      <div class="wt">Моя волна</div><div class="ws">${sub}</div>
+      ${n?`<button class="btn primary big" id="wavego" type="button">${wave?'Запустить заново':'Запустить'}</button>`:''}</div>`;
+  }
   function render(){
+    document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on', b.dataset.tab===tab));
+    $('#q').hidden = tab==='wave';
     const f = $('#q').value.trim().toLowerCase();
-    // индекс в общем списке, чтобы править нужный трек даже при поиске
-    const items = list.map((t,k)=>({t,k})).filter(x => !f || (x.t.title+' '+x.t.artist).toLowerCase().includes(f));
-    queue = items.map(x=>x.t);
+    const match = t => !f || (t.title+' '+t.artist).toLowerCase().includes(f);
     let html = '';
-    if(!list.length){
-      html = isAdmin()
-        ? '<div class="empty"><b>Список пока пуст</b>Нажми «＋ Музыка», выбери mp3 и задай названия.</div>'
-        : '<div class="empty"><b>Здесь пока нет музыки</b>Загляни чуть позже.</div>';
-    } else if(!items.length){
-      html = '<div class="empty">Ничего не найдено</div>';
+    if(tab==='wave'){
+      view = []; html = waveHTML();
     } else {
-      html = '<h2>Музыка · '+list.length+'</h2>' + items.map((x,i)=>row(x.t, x.k).replace('data-i="'+x.k+'"','data-i="'+i+'" data-k="'+x.k+'"')).join('');
+      const base = tab==='liked' ? likedTracks() : list;
+      view = base.filter(match);
+      if(tab==='liked'){
+        html = `<div class="sechead"><h2>Мне нравится · ${base.length}</h2>${base.length?'<button class="btn primary sm" id="likedplay" type="button">Слушать</button>':''}</div>`;
+        if(!base.length) html += '<div class="empty"><b>Пока пусто</b>Нажимай ♥ в плеере, и песни появятся здесь.</div>';
+      } else if(list.length){
+        html = '<h2>Музыка · '+list.length+'</h2>';
+      } else {
+        html = isAdmin()
+          ? '<div class="empty"><b>Список пока пуст</b>Нажми «＋ Музыка», выбери mp3 и задай названия.</div>'
+          : '<div class="empty"><b>Здесь пока нет музыки</b>Загляни чуть позже.</div>';
+      }
+      if(base.length && !view.length) html += '<div class="empty">Ничего не найдено</div>';
+      html += view.map((t,i)=>row(t,i)).join('');
     }
     $('#list').innerHTML = html;
     markActive();
@@ -276,16 +328,18 @@
   function markActive(){
     const id = cur && cur.file;
     document.querySelectorAll('.track').forEach(el=>{
-      const t = queue[+el.dataset.i];
+      const t = view[+el.dataset.i];
       el.classList.toggle('active', !!t && t.file===id);
       el.classList.toggle('playing', !!t && t.file===id && !au.paused);
     });
+    const w = document.querySelector('.wave');
+    if(w) w.classList.toggle('on', wave && !au.paused);
   }
   function refreshSide(){
     $('#like').classList.toggle('on', !!(cur && likes.has(cur.file)));
     $('#dis').classList.toggle('on', !!(cur && dis.has(cur.file)));
   }
-  function relocate(){ idx = cur ? queue.findIndex(t=>t.file===cur.file) : -1; }
+  function relocate(){ idx = cur ? pq.findIndex(t=>t.file===cur.file) : -1; }
   function renderNow(){
     const c = $('#ncover');
     if(!cur){
@@ -304,29 +358,81 @@
   }
 
   // ---------- Воспроизведение ----------
-  function play(i){
-    if(!queue.length) return;
-    idx = (i+queue.length)%queue.length;
-    cur = queue[idx];
-    au.src = srcOf(cur);
+  function playTrack(t){
+    cur = t;
+    au.src = srcOf(t);
     au.play().catch(()=>{});
     renderNow(); refreshSide(); markActive();
   }
+  function play(i){
+    if(!pq.length) return;
+    idx = ((i % pq.length) + pq.length) % pq.length;
+    playTrack(pq[idx]);
+  }
   function nextIdx(dir){
-    const n = queue.length; if(!n) return 0;
+    const n = pq.length; if(!n) return 0;
     if(shuffle && n>1){
       let r, k=0;
-      do{ r = Math.floor(Math.random()*n); k++; }while((r===idx || dis.has(queue[r].file)) && k<60);
+      do{ r = Math.floor(Math.random()*n); k++; }while((r===idx || dis.has(pq[r].file)) && k<60);
       return r;
     }
     let i = idx;
-    for(let k=0;k<n;k++){ i += dir; const j=((i%n)+n)%n; if(!dis.has(queue[j].file)) return j; }
+    for(let k=0;k<n;k++){ i += dir; const j=((i%n)+n)%n; if(!dis.has(pq[j].file)) return j; }
     return idx+dir;
   }
-  function next(){ play(nextIdx(1)); }
-  function prev(){ if(au.currentTime>3){ au.currentTime=0; } else play(nextIdx(-1)); }
+
+  // Моя волна: случайный порядок «мешком» — пока не сыграют все треки, ни один не повторится
+  function refill(avoid){
+    bag = shuffleArr(list.filter(t=>!dis.has(t.file)).map(t=>t.file));
+    if(avoid && bag.length>1 && bag[0]===avoid){
+      const j = 1 + Math.floor(Math.random()*(bag.length-1));
+      [bag[0], bag[j]] = [bag[j], bag[0]];
+    }
+  }
+  function waveNext(){
+    for(let round=0; round<2; round++){
+      while(bag.length){
+        const f = bag.shift(), t = byFile(f);
+        if(t && !dis.has(f)) return t;
+      }
+      refill(cur && cur.file);
+      if(!bag.length) return null;
+    }
+    return null;
+  }
+  function startWave(){
+    wave = true; history = []; bag = [];
+    refill(cur && cur.file);
+    const t = waveNext();
+    if(!t){ wave = false; return; }
+    history.push(t);
+    playTrack(t);
+    if(tab==='wave') render();
+  }
+
+  function next(){
+    if(wave){
+      const t = waveNext(); if(!t) return;
+      history.push(t); if(history.length>100) history.shift();
+      playTrack(t); return;
+    }
+    play(nextIdx(1));
+  }
+  function prev(){
+    if(au.currentTime>3){ au.currentTime=0; return; }
+    if(wave){
+      if(history.length>1){ history.pop(); playTrack(history[history.length-1]); }
+      else au.currentTime = 0;
+      return;
+    }
+    play(nextIdx(-1));
+  }
   function toggle(){
-    if(!cur){ play(0); return; }
+    if(!cur){
+      if(tab==='wave'){ startWave(); return; }
+      const src = view.length ? view : list;
+      wave = false; pq = src.slice(); play(0); return;
+    }
     au.paused ? au.play().catch(()=>{}) : au.pause();
   }
 
@@ -339,7 +445,8 @@
   });
   au.addEventListener('ended', ()=>{
     if(repeat===2){ au.currentTime=0; au.play(); }
-    else if(repeat===0 && !shuffle && idx===queue.length-1){ au.pause(); }
+    else if(wave){ next(); }
+    else if(repeat===0 && !shuffle && idx===pq.length-1){ au.pause(); }
     else next();
   });
   au.addEventListener('error', ()=>{
@@ -366,7 +473,7 @@
   };
   $('#like').onclick = ()=>{
     if(!cur) return;
-    likes.has(cur.file) ? likes.delete(cur.file) : (likes.add(cur.file), dis.delete(cur.file));
+    if(likes.has(cur.file)) likes.delete(cur.file); else { likes.add(cur.file); dis.delete(cur.file); }
     saveSet('flafy-likes',likes); saveSet('flafy-dis',dis);
     refreshSide(); render();
   };
@@ -379,8 +486,21 @@
     next();
   };
 
+  // ---------- Вкладки ----------
+  $('#tabs').addEventListener('click', e=>{
+    const b = e.target.closest('[data-tab]');
+    if(!b) return;
+    tab = b.dataset.tab;
+    render();
+  });
+
   // ---------- Список: клики ----------
   $('#list').addEventListener('click', e=>{
+    if(e.target.closest('#wavego')){ startWave(); return; }
+    if(e.target.closest('#likedplay')){
+      const l = likedTracks(); if(!l.length) return;
+      wave = false; pq = l; play(0); return;
+    }
     const ed = e.target.closest('[data-edit]');
     if(ed){ e.stopPropagation(); const t = list[+ed.dataset.edit]; if(t) openEdit(t); return; }
     const d = e.target.closest('[data-del]');
@@ -390,24 +510,27 @@
       if(!t || !confirm('Убрать «'+t.title+'» из списка?\n(Файл в папке music останется, его можно удалить вручную.)')) return;
       if(cur && cur.file===t.file){
         au.pause(); au.removeAttribute('src');
-        cur=null; idx=-1; setPlayIcon(false);
+        cur=null; idx=-1; wave=false; setPlayIcon(false);
         $('#cur').textContent='0:00'; $('#dur').textContent='0:00';
         const s=$('#seek'); s.value=0; setRange(s);
         renderNow(); refreshSide();
       }
       list.splice(+d.dataset.del, 1);
+      pq = pq.filter(x=>x!==t);
       saveDraft(); render(); relocate();
       return;
     }
     const r = e.target.closest('.track');
     if(!r) return;
-    const t = queue[+r.dataset.i];
-    if(t && cur && t.file===cur.file){ toggle(); } else play(+r.dataset.i);
+    const t = view[+r.dataset.i];
+    if(!t) return;
+    if(cur && t.file===cur.file){ toggle(); return; }
+    wave = false; pq = view.slice(); play(+r.dataset.i);
   });
-  $('#q').addEventListener('input', ()=>{ render(); relocate(); });
+  $('#q').addEventListener('input', render);
 
   // ---------- Редактор: окно названия / исполнителя / обложки ----------
-  const M = { mode:null, pending:[], total:0, track:null, coverFile:null, coverPath:null, coverChanged:false, coverPreview:null };
+  const M = { mode:null, pending:[], total:0, track:null, coverFile:null, coverChanged:false, coverPreview:null };
 
   function setModalCover(){
     const c = $('#mcov');
@@ -416,7 +539,7 @@
   }
   function closeModal(){
     $('#modal').hidden = true;
-    M.mode=null; M.pending=[]; M.track=null; M.coverFile=null; M.coverPath=null; M.coverChanged=false; M.coverPreview=null;
+    M.mode=null; M.pending=[]; M.track=null; M.coverFile=null; M.coverChanged=false; M.coverPreview=null;
   }
   function fillModal(title, artist, fileLabel){
     $('#mt').value = title; $('#ma').value = artist;
@@ -428,7 +551,7 @@
   function showNextAdd(){
     if(!M.pending.length){ closeModal(); return; }
     const f = M.pending[0], p = parseName(f.name);
-    M.coverFile=null; M.coverPath=null; M.coverChanged=false; M.coverPreview=null;
+    M.coverFile=null; M.coverChanged=false; M.coverPreview=null;
     const n = M.total - M.pending.length + 1;
     $('#mh').textContent = M.total>1 ? `Новый трек (${n} из ${M.total})` : 'Новый трек';
     $('#mall').hidden = M.pending.length<2;
@@ -438,7 +561,7 @@
   function openAdd(files){ M.mode='add'; M.pending=[...files]; M.total=M.pending.length; showNextAdd(); }
   function openEdit(t){
     M.mode='edit'; M.track=t; M.pending=[];
-    M.coverPath = t.cover || null; M.coverPreview = coverOf(t); M.coverFile=null; M.coverChanged=false;
+    M.coverPreview = coverOf(t); M.coverFile=null; M.coverChanged=false;
     $('#mh').textContent = 'Изменить трек';
     $('#mall').hidden = true;
     $('#mskip').textContent = 'Отмена';
