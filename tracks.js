@@ -2,6 +2,12 @@
 // Файлы лежат в папках music/ и covers/.
 window.FLAFY_TRACKS = [
   {
+    "title": "назад в кресты",
+    "artist": "dabbackwood",
+    "file": "music/назад в кресты - dabbackwood.mp3",
+    "cover": "covers/IMG_4309.jpeg"
+  },
+  {
     "title": "Purosangue",
     "artist": "Jakone & MACAN",
     "file": "music/Purosangue - Jakone & MACAN.mp3",
